@@ -183,7 +183,7 @@ def main():
 示例:
   python main.py --teams 8 --venues 2
   python main.py --teams 6 --method backtrack --export schedule.xlsx
-  python main.py --teams 10 --config max_rest_days=1 max_consecutive_home=2
+  python main.py --teams 10 --config min_rest_days=1 max_consecutive_home=2
         """
     )
     
@@ -197,7 +197,7 @@ def main():
                        choices=["all", "by_round", "by_team", "matrix"],
                        help="导出类型 (默认: all)")
     parser.add_argument("--config", "-c", nargs="*", default=[],
-                       help="配置参数, 格式: key=value, 例如: max_rest_days=1")
+                       help="配置参数, 格式: key=value, 例如: min_rest_days=1")
     parser.add_argument("--web", action="store_true", help="启动 Web 服务")
     parser.add_argument("--port", "-p", type=int, default=5000, help="Web 服务端口 (默认: 5000)")
     parser.add_argument("--no-display", action="store_true", help="不显示赛程详情")

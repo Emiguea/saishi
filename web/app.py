@@ -33,7 +33,7 @@ def schedule():
         method = request.form.get('method', 'hybrid')
         
         config = {
-            'max_rest_days': int(request.form.get('max_rest_days', 1)),
+            'min_rest_days': int(request.form.get('min_rest_days', 1)),
             'max_consecutive_home': int(request.form.get('max_consecutive_home', 2)),
             'max_consecutive_away': int(request.form.get('max_consecutive_away', 2)),
             'max_home_away_diff': int(request.form.get('max_home_away_diff', 2)),

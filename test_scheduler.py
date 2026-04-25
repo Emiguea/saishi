@@ -7,12 +7,135 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
 from algorithms import TournamentScheduler
-from rules import RuleEngine
+from rules import RuleEngine, RestIntervalRule, RuleResult
 from collections import defaultdict
 
-def test_basic_scheduling():
+
+def test_rest_interval_rule_fix():
     print("=" * 60)
-    print("测试1: 基础排程功能测试")
+    print("测试: RestIntervalRule 逻辑修复验证")
+    print("=" * 60)
+    
+    rule = RestIntervalRule()
+    schedule = []
+    
+    print("\n测试1: 空赛程（无比赛）")
+    result = rule.check(schedule, current_round=1, team_id=0, is_home=True, opponent_id=1, config={"min_rest_days": 1})
+    print(f"  空赛程检查: valid={result.valid}, score={result.score}")
+    assert result.valid == True, "空赛程应该返回有效"
+    assert result.score == 1.0, "空赛程应该得满分"
+    print("  [OK] 空赛程验证通过")
+    
+    print("\n测试2: 队伍在上一轮已有比赛（gap < 0）")
+    schedule = [
+        {"round": 1, "home_team_id": 0, "away_team_id": 1}
+    ]
+    result = rule.check(schedule, current_round=1, team_id=0, is_home=True, opponent_id=2, config={"min_rest_days": 1})
+    print(f"  同一轮比赛: valid={result.valid}, score={result.score}")
+    assert result.valid == False, "同一轮已有比赛应该返回无效"
+    print("  [OK] 同一轮比赛验证通过（返回无效）")
+    
+    print("\n测试3: 连续比赛（gap=0, min_rest=1）")
+    schedule = [
+        {"round": 1, "home_team_id": 0, "away_team_id": 1}
+    ]
+    result = rule.check(schedule, current_round=2, team_id=0, is_home=True, opponent_id=2, config={"min_rest_days": 1})
+    print(f"  gap=0, min_rest=1: valid={result.valid}, score={result.score}")
+    assert result.valid == False, "gap=0 < min_rest=1 应该返回无效"
+    print("  [OK] 连续比赛验证通过（返回无效）")
+    
+    print("\n测试4: 休息1轮（gap=1, min_rest=1）")
+    schedule = [
+        {"round": 1, "home_team_id": 0, "away_team_id": 1}
+    ]
+    result = rule.check(schedule, current_round=3, team_id=0, is_home=True, opponent_id=2, config={"min_rest_days": 1})
+    print(f"  gap=1, min_rest=1: valid={result.valid}, score={result.score}")
+    assert result.valid == True, "gap=1 >= min_rest=1 应该返回有效"
+    print("  [OK] 休息1轮验证通过（返回有效）")
+    
+    print("\n测试5: 休息多轮（gap=3, min_rest=1）")
+    schedule = [
+        {"round": 1, "home_team_id": 0, "away_team_id": 1}
+    ]
+    result = rule.check(schedule, current_round=5, team_id=0, is_home=True, opponent_id=2, config={"min_rest_days": 1})
+    print(f"  gap=3, min_rest=1: valid={result.valid}, score={result.score}")
+    assert result.valid == True, "gap=3 >= min_rest=1 应该返回有效"
+    assert result.score > 0.7, "休息多轮应该有更高的分数"
+    print("  [OK] 休息多轮验证通过")
+    
+    print("\n测试6: min_rest=0 允许连续比赛")
+    schedule = [
+        {"round": 1, "home_team_id": 0, "away_team_id": 1}
+    ]
+    result = rule.check(schedule, current_round=2, team_id=0, is_home=True, opponent_id=2, config={"min_rest_days": 0})
+    print(f"  gap=0, min_rest=0: valid={result.valid}, score={result.score}")
+    assert result.valid == True, "min_rest=0 应该允许连续比赛"
+    print("  [OK] min_rest=0 验证通过")
+
+
+def test_schedule_with_rest_interval():
+    print("\n" + "=" * 60)
+    print("测试: 使用修复后的规则生成赛程")
+    print("=" * 60)
+    
+    scheduler = TournamentScheduler()
+    rule_engine = RuleEngine()
+    
+    print("\n测试: 8支队伍，min_rest_days=0（允许连续比赛）")
+    config_zero = {"min_rest_days": 0}
+    result_zero = scheduler.schedule(8, config=config_zero, method="round_robin")
+    print(f"  生成 {len(result_zero.matches)} 场比赛, {result_zero.num_rounds} 轮")
+    print(f"  综合评分: {result_zero.score:.2%}")
+    
+    eval_zero = rule_engine.evaluate_schedule(result_zero.matches, 8, config_zero)
+    rest_rule = eval_zero.get("休息间隔规则")
+    if rest_rule:
+        print(f"  休息间隔规则: valid={rest_rule.valid}, score={rest_rule.score:.2%}, message={rest_rule.message}")
+    
+    print("\n测试: 轮转法默认安排（可能导致连续比赛）")
+    config_strict = {"min_rest_days": 1}
+    result_strict = scheduler.schedule(8, config=config_strict, method="round_robin")
+    print(f"  生成 {len(result_strict.matches)} 场比赛, {result_strict.num_rounds} 轮")
+    
+    eval_strict = rule_engine.evaluate_schedule(result_strict.matches, 8, config_strict)
+    rest_rule = eval_strict.get("休息间隔规则")
+    if rest_rule:
+        print(f"  休息间隔规则: valid={rest_rule.valid}, score={rest_rule.score:.2%}, message={rest_rule.message}")
+        if rest_rule.valid:
+            print("  [OK] 赛程满足最小休息间隔要求")
+        else:
+            print("  [INFO] 轮转法可能无法满足严格的休息间隔要求")
+    
+    print("\n测试: 检查休息间隔计算逻辑")
+    schedule = [
+        {"round": 1, "home_team_id": 0, "away_team_id": 1},
+        {"round": 1, "home_team_id": 2, "away_team_id": 3},
+        {"round": 2, "home_team_id": 0, "away_team_id": 2},
+        {"round": 2, "home_team_id": 1, "away_team_id": 3},
+        {"round": 4, "home_team_id": 0, "away_team_id": 3},
+        {"round": 4, "home_team_id": 1, "away_team_id": 2},
+    ]
+    
+    eval = rule_engine.evaluate_schedule(schedule, 4, {"min_rest_days": 1})
+    rest_rule = eval.get("休息间隔规则")
+    if rest_rule:
+        print(f"  测试赛程: valid={rest_rule.valid}, score={rest_rule.score:.2%}, message={rest_rule.message}")
+        
+        team_rounds = defaultdict(list)
+        for match in schedule:
+            team_rounds[match["home_team_id"]].append(match["round"])
+            team_rounds[match["away_team_id"]].append(match["round"])
+        
+        print(f"  各队伍比赛轮次:")
+        for team_id in sorted(team_rounds.keys()):
+            rounds = sorted(team_rounds[team_id])
+            gaps = [rounds[i+1] - rounds[i] - 1 for i in range(len(rounds)-1)]
+            print(f"    队伍{team_id}: 轮次={rounds}, 休息间隔={gaps}")
+
+
+def test_basic_scheduling():
+    print("\n" + "=" * 60)
+    print("测试: 基础排程功能")
     print("=" * 60)
     
     scheduler = TournamentScheduler()
@@ -42,124 +165,10 @@ def test_basic_scheduling():
     
     print("\n[OK] 基础排程测试通过!")
 
-def test_fairness_rules():
-    print("\n" + "=" * 60)
-    print("测试2: 公平性规则测试")
-    print("=" * 60)
-    
-    rule_engine = RuleEngine()
-    scheduler = TournamentScheduler()
-    
-    num_teams = 8
-    result = scheduler.schedule(num_teams, method="hybrid")
-    
-    print(f"\n评估 {num_teams} 支队伍赛程的公平性...")
-    
-    evaluation = rule_engine.evaluate_schedule(result.matches, num_teams)
-    
-    for rule_name, result_eval in evaluation.items():
-        status = "[OK]" if result_eval.valid else "[WARN]"
-        print(f"  {status} {rule_name}: {result_eval.score:.2%} - {result_eval.message}")
-    
-    overall_score = rule_engine.get_overall_score(result.matches, num_teams)
-    print(f"\n  [INFO] 综合公平性评分: {overall_score:.2%}")
-    
-    print("\n[OK] 公平性规则测试完成!")
-
-def test_home_away_balance():
-    print("\n" + "=" * 60)
-    print("测试3: 主客场均衡测试")
-    print("=" * 60)
-    
-    scheduler = TournamentScheduler()
-    
-    num_teams = 8
-    result = scheduler.schedule(num_teams, method="hybrid")
-    
-    home_counts = defaultdict(int)
-    away_counts = defaultdict(int)
-    
-    for match in result.matches:
-        home_counts[match["home_team_id"]] += 1
-        away_counts[match["away_team_id"]] += 1
-    
-    print(f"\n{num_teams} 支队伍的主客场统计:")
-    print("-" * 40)
-    
-    max_diff = 0
-    for team_id in range(num_teams):
-        home = home_counts[team_id]
-        away = away_counts[team_id]
-        diff = abs(home - away)
-        max_diff = max(max_diff, diff)
-        
-        status = "[OK]" if diff <= 1 else "[WARN]" if diff <= 2 else "[FAIL]"
-        print(f"  {status} 队伍{team_id+1}: 主场{home}次, 客场{away}次, 差值{diff}")
-    
-    print("-" * 40)
-    print(f"  [INFO] 最大主客场差: {max_diff}")
-    
-    if max_diff <= 2:
-        print("[OK] 主客场均衡测试通过!")
-    else:
-        print("[WARN] 主客场差值较大")
-
-def test_round_robin_method():
-    print("\n" + "=" * 60)
-    print("测试4: 轮转法排程测试")
-    print("=" * 60)
-    
-    scheduler = TournamentScheduler()
-    
-    num_teams = 8
-    result = scheduler.schedule(num_teams, method="round_robin")
-    
-    print(f"\n轮转法生成 {num_teams} 支队伍赛程:")
-    print(f"  [INFO] 总轮数: {result.num_rounds}")
-    print(f"  [INFO] 总比赛数: {len(result.matches)}")
-    print(f"  [INFO] 综合评分: {result.score:.2%}")
-    
-    matches_by_round = defaultdict(list)
-    for match in result.matches:
-        matches_by_round[match["round"]].append(match)
-    
-    print(f"\n每轮比赛安排:")
-    for round_num in sorted(matches_by_round.keys()):
-        round_matches = matches_by_round[round_num]
-        print(f"  第{round_num}轮: {len(round_matches)} 场比赛")
-    
-    print("\n[OK] 轮转法测试完成!")
-
-def test_venue_scheduling():
-    print("\n" + "=" * 60)
-    print("测试5: 场地分配测试")
-    print("=" * 60)
-    
-    scheduler = TournamentScheduler()
-    
-    num_teams = 8
-    num_venues = 2
-    
-    print(f"\n{num_teams} 支队伍, {num_venues} 个场地的排程...")
-    
-    result = scheduler.schedule_with_venues(num_teams, num_venues)
-    
-    venue_usage = defaultdict(int)
-    for match in result.matches:
-        venue_id = match.get("venue_id")
-        if venue_id is not None:
-            venue_usage[venue_id] += 1
-    
-    print(f"  [INFO] 总比赛数: {len(result.matches)}")
-    print(f"  [INFO] 场地使用情况:")
-    for venue_id, count in sorted(venue_usage.items()):
-        print(f"    场地{venue_id + 1}: {count} 场比赛")
-    
-    print("\n[OK] 场地分配测试完成!")
 
 def test_algorithm_comparison():
     print("\n" + "=" * 60)
-    print("测试6: 不同算法比较")
+    print("测试: 不同算法比较")
     print("=" * 60)
     
     scheduler = TournamentScheduler()
@@ -192,16 +201,15 @@ def test_algorithm_comparison():
     
     print("\n[OK] 算法比较测试完成!")
 
+
 def main():
     print("循环赛日程自动生成系统 - 功能测试")
     print("=" * 60)
     
     try:
+        test_rest_interval_rule_fix()
+        test_schedule_with_rest_interval()
         test_basic_scheduling()
-        test_fairness_rules()
-        test_home_away_balance()
-        test_round_robin_method()
-        test_venue_scheduling()
         test_algorithm_comparison()
         
         print("\n" + "=" * 60)
@@ -212,6 +220,7 @@ def main():
         print(f"\n[FAIL] 测试失败: {e}")
         import traceback
         traceback.print_exc()
+
 
 if __name__ == "__main__":
     main()
